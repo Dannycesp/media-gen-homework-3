@@ -1,128 +1,117 @@
-# Homework 3: Factory Scale Challenge
+## Homework 3: Factory Scale Challenge
 
-One storybook page for each child on a list. We stop the work partway, and a second Job finishes it
-without drawing any picture twice.
+> [!NOTE]
+> You need a Nebius project with credits, an Object Storage bucket, and a Token Factory key for the picture judge. Check your account and Spot quota before submitting Jobs. [Module 3 setup](https://github.com/DataTalksClub/production-ai-agents-for-media-generation/blob/main/03-batch-media-generation-at-scale/README.md#run-from-your-own-nebius-account)
 
-> **LOCAL setup, and a short run.** We really drew **6 of the 200 orders**, on one NVIDIA GB10 (DGX
-> Spark) with a simulated Nebius. Counts are real; the Job IDs come from the simulator, not from Nebius. **The minutes and the cost for 200 orders
-> are estimates**, calculated from the 6. The calculation is below.
+Generate **one illustration per order for 200 orders**. Use the Spot quota you already have. One available GPU is enough. Partway through a Job, stop the worker. Can a replacement finish the batch without drawing the same picture twice?
 
-## What was asked
+### Prepare the orders
 
-The [homework](https://github.com/DataTalksClub/production-ai-agents-for-media-generation/blob/main/cohorts/2026/homework/03-batch-media-generation-at-scale/homework.md):
-draw one picture per order for 200 orders, stop a Job partway, and prove that its replacement does not
-repeat finished pictures. Then a judge reviews the pictures, and `summary.json` records the run.
+1. Choose an idea you can personalize, such as a storybook scene or holiday illustration for each child. You can reuse your Homework 1 idea.
+2. Start with the [200-order CSV](https://github.com/DataTalksClub/production-ai-agents-for-media-generation/blob/main/examples/mediafactory/data/kids.csv). Keep each row’s ID and fill in the worker’s required text fields: `wish`, `greeting`, and `prompt`. Check the rows with `load_kids`. Use the same steps as lesson 3.1: `--step text --step illustration`. The text step saves the greeting and prompt in `card.json`; Sana reads the prompt and draws `illustration.png`. [Lesson 3.1](https://github.com/DataTalksClub/production-ai-agents-for-media-generation/blob/main/03-batch-media-generation-at-scale/01-batch-jobs.md)
+3. Before launch, choose a budget, deadline and minimum judge pass rate for the illustrations. If a limit stops the run, report how far you got. [Run limits](https://github.com/DataTalksClub/production-ai-agents-for-media-generation/blob/main/03-batch-media-generation-at-scale/04-run-limits.md)
 
-## What we did
+### Run, interrupt and resume
 
-[code/homework.ipynb](homeworks/03-batch-media-generation-at-scale/code/homework.ipynb) has every step with its output:
+1. **Split the orders.** Eight groups of 25 is one option. With one available Spot GPU, run one group at a time. With two, you can run two at once. Apply the same limit to the replacement Job. Use a timeout and `--preemptible --follows-spot-price` on each Job. [Check available quota](https://github.com/DataTalksClub/production-ai-agents-for-media-generation/blob/main/03-batch-media-generation-at-scale/01-batch-jobs.md#quotas-set-how-many-jobs-run-at-once)
+2. **Interrupt one group.** After a few pictures reach the bucket, cancel that Job and wait for it to stop. Save the IDs of the orders in that group with a complete, readable PNG. For example, if the first five pictures in a group of 25 are complete, give the replacement Job only the other 20 IDs.
+3. **Prove what happened.** Read the order IDs the replacement worker actually drew from its illustration timings. Compare them with your saved list. Count every ID on both lists as a redraw. Like lesson 3.2, check that the original pictures still have the same file fingerprints after recovery. [Interrupt and resume](https://github.com/DataTalksClub/production-ai-agents-for-media-generation/blob/main/03-batch-media-generation-at-scale/02-spot-and-interruption.md)
+4. **Read the results.** Use [`review_picture` in `batch_costs.py`](https://github.com/DataTalksClub/production-ai-agents-for-media-generation/blob/main/03-batch-media-generation-at-scale/code/batch_costs.py) to review one saved picture. Count saved pictures and judge passes separately. Measure elapsed time from the first submission through the final outcome, including waits. Add GPU costs for every illustration attempt, including the interrupted Job and its replacement, plus the picture review fees. [Cost example](https://github.com/DataTalksClub/production-ai-agents-for-media-generation/blob/main/03-batch-media-generation-at-scale/03-optimizing-cost.md)
 
-1. Wrote and checked all 200 orders ([data/orders.csv](homeworks/03-batch-media-generation-at-scale/data/orders.csv)). The names and gifts are the
-   course's. Each picture shows one gift, the first on the child's list.
-2. Set the limits before the start: $5, 90 minutes, at least 70% approved by the judge.
-3. Started a Job with 6 orders and cancelled it after 2 pictures.
-4. Started a second Job with only the 4 missing orders.
-5. Compared the lists and the file fingerprints (SHA-256) from before and after.
-6. Judged the 6 pictures, then calculated the time and cost of 200.
+### Judge a picture against your own brief
 
-## Why
+Suppose your storybook prompt asks for a child using their gift. A visible child is part of the order. Pass your checklist as `brief` to replace the Christmas checklist used in the lessons.
 
-- **Only 6 pictures.** We share this GPU with other services, so we use it for a few minutes. Six are
-  enough to test the interruption and to measure the speed.
-- **Interruptible (Spot) Jobs** cost less, but the cloud can stop them at any time. So each finished
-  picture is saved at once, and the second Job gets only the missing orders.
-- **One Job at a time,** because there is one GPU.
-- **Fingerprints** show that the finished files did not change. The worker's own log shows which
-  pictures it drew.
+In your batch notebook, use the `batch` from submission, the `group_name` you passed to `batch.submit`, the returned `job_id`, and the matching CSV row as `order`. Create the judge once and reuse it across orders.
 
-## Results
+```python
+from batch_costs import review_picture
+from module2 import live_judge
 
-| Question | Our result | Real or estimate |
-|---|---|---|
-| Q1. Minutes | 61.7 | Estimate for 200 orders |
-| Q2. Jobs at the same time | 1 | Real |
-| Q3. Cost in USD | $1.54 | Estimate for 200 orders |
-| Q4. Pictures drawn again | 0 | Real |
+judge = live_judge()
+brief = (
+    f"Storybook scene: {order['prompt']}\n"
+    f"Must show: a child using this gift: {order['wishlist']}.\n"
+    "Must not show: lettering or logos."
+)
+review = await review_picture(batch, group_name, job_id, order, judge, brief=brief)
+print(order["id"], review["verdict"])
+```
 
-The short run itself took 8.2 minutes and would cost $0.26 at cloud prices. The judge approved
-1 of 6. The full record is in [summary.json](homeworks/03-batch-media-generation-at-scale/summary.json).
+### Summary.json template
 
-This was our second attempt. The first drew its 6 pictures, then stopped at the judge, because our local
-model server accepts only one system message. We fixed that line and repeated the whole run from the
-start. The numbers here are from the second attempt only.
+Keep one `summary.json` for the whole run. Replace the placeholders with your results. For `completed_records`, count distinct orders with a complete PNG. For `accepted_illustrations`, count those that passed the judge. Record order IDs in the two interruption lists. If a limit stopped the run, put the reason in `outcome`.
 
-### Our pictures
+```json
+{
+  "records": 200,
+  "completed_records": null,
+  "outcome": "",
+  "job_ids": [],
+  "peak_parallel_jobs": null,
+  "actual_wall_min": null,
+  "total_cost_usd": null,
+  "accepted_illustrations": null,
+  "reviewed_illustrations": null,
+  "completed_before_interruption": [],
+  "generated_on_resume": [],
+  "regenerated_count": null
+}
+```
 
-![The six storybook pages](homeworks/03-batch-media-generation-at-scale/assets/our-pictures.webp)
+### Question 1
 
-Lucas's train, Noah's robot kit, Sofia's paints and Mika's microscope match the orders, and so does Emma's
-telescope. Aino asked for a plush reindeer and got one, but a big live reindeer stands beside it.
+How many minutes elapsed from the first Job submission to the end of your run?
 
-**Only 1 of 6 was approved (17%), far below our 70% limit.** Our brief forbids letters and logos. The
-model often paints a small false signature in a corner, or labels on boxes and books, and the judge
-rejected five pictures for that. The judge is not perfect either: the approved picture, Emma's, has a few
-letter-like marks in the grass that it missed.
+✅ **Our answer:** 61.7
 
-We did not loosen the rule to get a better number. In a real batch we would stop here, change the
-prompt, and test again on a few pictures before paying for 200. Our estimate for 200 therefore covers one
-drawing and one review per order, **not** the redraws that this pass rate would need.
+### Question 2
 
-## How we calculated the 200 orders
+What was the highest number of Spot Jobs running at the same time? Enter 1 if you ran them one at a time.
 
-The plan is 8 Jobs of 25 orders, one after another. One Job is interrupted.
+✅ **Our answer:** 1
 
-**Step 1. Measure.** The start is the course's measured time, which our simulator waits. The rest comes
-from the second Job here, and from the course's own H100 run
-([course-h100.json](homeworks/03-batch-media-generation-at-scale/assets/course-h100.json)).
+### Question 3
 
-| Seconds | Our GB10 | Course H100 |
-|---|---|---|
-| Start of the machine | 157.7 | 157.7 |
-| Load the model | 33.5 | 89.9 |
-| First picture, which is slow | 7.5 | 6.0 |
-| Each other picture | 4.30 | 0.78 |
+What was the estimated cost of the illustration run, including recovery and reviews, in USD?
 
-**Step 2. One Job.** The start, the load and the slow first picture happen once per Job, not once per
-picture: `start + load + first + 24 x other`.
+✅ **Our answer:** 1.54
 
-**Step 3. All Jobs.** Eight Jobs, plus one more start, load and first picture for the interruption.
+### Question 4
 
-**Step 4. Reviews.** Measured time and cost per review, times 200.
+How many previously saved pictures did the replacement Job draw again? Enter 0 if it skipped them all.
 
-**Step 5. Cost.** GPU hours x $2.07 (the course's H100 Spot price), plus the reviews.
+✅ **Our answer:** 0
 
-| For 200 orders | Our GB10 | Course H100 |
-|---|---|---|
-| GPU minutes | 43.6 | 40.5 |
-| GPU cost | $1.50 | $1.40 |
-| Reviews | 18.1 min, $0.03 | not calculated |
-| **Total** | **61.7 min, $1.54** | |
+### Optional: add voice or video
 
-**Is the formula right?** We used it to predict the second Job: 212 s. The measured time was 216 s.
-That Job also supplied the timings, so this checks that no part is missing, not that all 200 would go
-as well. Six pictures are a small sample.
+After saving your illustration summary, you can try either extension on as many or as few orders as you like. Use `--step greeting` to turn a saved greeting into speech, or `--step clip` to animate a saved illustration. Point the worker at the order’s original output folder. The four homework answers cover the illustration run only. [Module 1 worker and disk settings](https://github.com/DataTalksClub/production-ai-agents-for-media-generation/blob/main/01-consistent-media-generation-on-serverless-gpus/04-serving-vs-batch.md)
 
-## How it differs from Nebius
+## Learning in Public
 
-| Part | Course | Here |
-|---|---|---|
-| Orders drawn | 200 | 6 real, the rest calculated |
-| GPU | H100 | One NVIDIA GB10, shared with other services |
-| Jobs | Nebius Serverless AI, Spot | Containers on this machine, started by a simulator (`localcloud`) |
-| Interruption | We cancel a cloud Job | We cancel a container |
-| Storage | Nebius Object Storage | A local server with the same S3 interface |
-| Judge | Gemma on Token Factory | Qwen3.8-27B on a local server, priced at the lesson's Gemma rates. Its instructions go in one system message |
-| Price | Billed by Nebius | Not billed: local seconds x the course's price |
+Share your run in a short post. Tag DataTalksClub and Nebius, and submit the post link with your homework. Don't share credentials, Endpoint tokens or bucket keys.
 
-An H100 draws faster, but most of the time goes to the starts, so the totals are close. Changed lines in
-the course's code are marked `LOCAL:`.
+See the [learning in public guide](https://datatalks.club/docs/courses/zoomcamp-logistics/learning-in-public/) for more ideas.
 
-## Sources
+### Example post for LinkedIn
 
-- [Homework 3](https://github.com/DataTalksClub/production-ai-agents-for-media-generation/blob/main/cohorts/2026/homework/03-batch-media-generation-at-scale/homework.md)
-- [Lesson 3.1](https://github.com/DataTalksClub/production-ai-agents-for-media-generation/blob/main/03-batch-media-generation-at-scale/01-batch-jobs.md): groups of orders as Jobs
-- [Lesson 3.2](https://github.com/DataTalksClub/production-ai-agents-for-media-generation/blob/main/03-batch-media-generation-at-scale/02-spot-and-interruption.md): interrupt and resume
-- [Lesson 3.3](https://github.com/DataTalksClub/production-ai-agents-for-media-generation/blob/main/03-batch-media-generation-at-scale/03-optimizing-cost.md): the judge and the costs
-- [Lesson 3.4](https://github.com/DataTalksClub/production-ai-agents-for-media-generation/blob/main/03-batch-media-generation-at-scale/04-run-limits.md): limits
-- [The course's order list](https://github.com/DataTalksClub/production-ai-agents-for-media-generation/blob/main/examples/mediafactory/data/kids.csv)
-- [The course's H100 timings](https://github.com/DataTalksClub/production-ai-agents-for-media-generation/blob/main/01-consistent-media-generation-on-serverless-gpus/assets/example_runs/h100.json)
+```text
+Completed Module 3 of Production AI Agents for Generative Media!
+
+I generated <N> personalized illustrations on Nebius Serverless AI, with <peak Jobs> Spot Jobs running at once.
+The run took <minutes> minutes and cost about $<total>, including recovery.
+I interrupted one Job. Its replacement drew <N> missing pictures and redrew <Z> previously saved pictures.
+
+My code: <LINK>
+
+@DataTalksClub @Nebius
+```
+
+## Submit the results
+
+* Submit your results and your `summary.json` here: https://datatalks.club/courses/production-ai-agents-generative-media/2026/homework/module3
+* All questions are about your own run. Any honest answer counts.
+
+## Clean up
+
+Cancel any Jobs still running after a stop or failure. Stop any Endpoints you used and delete any DevLabs you created for this homework once you have saved your work. Keep the evidence for your submission, remove temporary storage you no longer need, and check **Billing → Usage** the next day.

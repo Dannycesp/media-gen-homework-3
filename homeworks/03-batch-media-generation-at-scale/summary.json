@@ -1,0 +1,25 @@
+{
+  "records": 6,
+  "completed_records": 6,
+  "outcome": "Sample run: 6 of 200 orders drawn on a local GPU that simulates Nebius. actual_wall_min and total_cost_usd are estimates for 200 orders, calculated from the sample. The sample itself took 8.2 min and $0.26 at cloud prices. The judge pass rate, 17%, is below the 70% minimum.",
+  "job_ids": [
+    "aijob-aaac1fa36e0b",
+    "aijob-4b6da847167e"
+  ],
+  "peak_parallel_jobs": 1,
+  "actual_wall_min": 61.7,
+  "total_cost_usd": 1.54,
+  "accepted_illustrations": 1,
+  "reviewed_illustrations": 6,
+  "completed_before_interruption": [
+    "k01",
+    "k02"
+  ],
+  "generated_on_resume": [
+    "k03",
+    "k04",
+    "k05",
+    "k06"
+  ],
+  "regenerated_count": 0
+}

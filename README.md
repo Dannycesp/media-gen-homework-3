@@ -63,25 +63,25 @@ Keep one `summary.json` for the whole run. Replace the placeholders with your re
 
 How many minutes elapsed from the first Job submission to the end of your run?
 
-✅ **Our answer:** 61.7
+✅ 61.7
 
 ### Question 2
 
 What was the highest number of Spot Jobs running at the same time? Enter 1 if you ran them one at a time.
 
-✅ **Our answer:** 1
+✅ 1
 
 ### Question 3
 
 What was the estimated cost of the illustration run, including recovery and reviews, in USD?
 
-✅ **Our answer:** 1.54
+✅ 1.54
 
 ### Question 4
 
 How many previously saved pictures did the replacement Job draw again? Enter 0 if it skipped them all.
 
-✅ **Our answer:** 0
+✅ 0
 
 ### Optional: add voice or video
 
